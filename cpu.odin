@@ -73,6 +73,49 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			cpu_set_reg(cpu, rd, cpu.next_pc)
 			cpu.next_pc = target_addr
 
+		case 0x10:
+			// MFHI (Move From HI)
+			cpu_set_reg(cpu, rd, cpu.hi)
+
+		case 0x11:
+			// MTHI (Move To HI)
+			cpu.hi = cpu.regs[rs]
+
+		case 0x12:
+			// MFLO (Move From LO)
+			cpu_set_reg(cpu, rd, cpu.lo)
+
+		case 0x13:
+			// MTLO (Move To LO)
+			cpu.lo = cpu.regs[rs]
+
+		case 0x1A:
+			// DIV (Signed Divide)
+			n := i32(cpu.regs[rs])
+			d := i32(cpu.regs[rt])
+			if d == 0 {
+				cpu.lo = 0xFFFFFFFF if n >= 0 else 1
+				cpu.hi = u32(n)
+			} else if u32(n) == 0x80000000 && d == -1 {
+				cpu.lo = 0x80000000
+				cpu.hi = 0
+			} else {
+				cpu.lo = u32(n / d)
+				cpu.hi = u32(n % d)
+			}
+
+		case 0x1B:
+			// DIVU (Unsigned Divide)
+			n := cpu.regs[rs]
+			d := cpu.regs[rt]
+			if d == 0 {
+				cpu.lo = 0xFFFFFFFF
+				cpu.hi = n
+			} else {
+				cpu.lo = n / d
+				cpu.hi = n % d
+			}
+
 		case 0x20:
 			// ADD (TODO: trigger overflow exception when needed)
 			cpu_set_reg(cpu, rd, cpu.regs[rs] + cpu.regs[rt])
