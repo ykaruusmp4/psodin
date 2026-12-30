@@ -1,6 +1,7 @@
 package psodin
 
 import "core:fmt"
+import "vendor:darwin/AVFoundation"
 
 Cpu :: struct {
 	regs:    [32]u32, // General-purpose registers ($r0..$r31)
@@ -62,6 +63,10 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		case 0x21:
 			// ADDU
 			cpu_set_reg(cpu, rd, cpu.regs[rs] + cpu.regs[rt])
+
+		case 0x24:
+			// AND
+			cpu_set_reg(cpu, rd, cpu.regs[rs] & cpu.regs[rt])
 
 		case 0x25:
 			// OR
