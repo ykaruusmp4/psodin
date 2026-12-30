@@ -90,6 +90,18 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// SRA (Shift Right Arithmetic)
 			cpu_set_reg(cpu, rd, u32(i32(cpu.regs[rt]) >> shamt))
 
+		case 0x04:
+			// SLLV (Shift Left Logical Variable)
+			cpu_set_reg(cpu, rd, cpu.regs[rt] << (cpu.regs[rs] & 0x1F))
+
+		case 0x06:
+			// SRLV (Shift Right Logical Variable)
+			cpu_set_reg(cpu, rd, cpu.regs[rt] >> (cpu.regs[rs] & 0x1F))
+
+		case 0x07:
+			// SRAV (Shift Right Arithmetic Variable)
+			cpu_set_reg(cpu, rd, u32(i32(cpu.regs[rt]) >> (cpu.regs[rs] & 0x1F)))
+
 		case 0x08:
 			// JR
 			cpu.next_pc = cpu.regs[rs]
