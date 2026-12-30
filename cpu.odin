@@ -82,12 +82,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			cpu_set_reg(cpu, rd, val)
 
 		case:
-			fmt.eprintfln(
-				"Unhandled SPECIAL funct 0x%02X at PC=0x%08X (instr=0x%08X)",
-				funct,
-				current_pc,
-				instruction,
-			)
+			cpu_dump(cpu, current_pc, instruction)
 			return false
 		}
 
@@ -154,7 +149,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// MTC0
 			cpu.cop0[rd] = cpu.regs[rt]
 		case:
-			fmt.eprintfln("Unhandled COP0 rs=0x%02X at PC=0x%08X", rs, current_pc)
+			cpu_dump(cpu, current_pc, instruction)
 			return false
 		}
 
@@ -211,14 +206,96 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		bus_write32(cpu.bus, addr, cpu.regs[rt])
 
 	case:
-		fmt.eprintfln(
-			"Unhandled opcode 0x%02X at PC=0x%08X (instr=0x%08X)",
-			opcode,
-			current_pc,
-			instruction,
-		)
+		cpu_dump(cpu, current_pc, instruction)
 		return false
 	}
 
 	return true
+}
+
+cpu_dump :: proc(cpu: ^Cpu, failing_pc: u32, instruction: u32) {
+	opcode := instruction >> 26
+	rs := (instruction >> 21) & 0x1F
+	rt := (instruction >> 16) & 0x1F
+	rd := (instruction >> 11) & 0x1F
+	shamt := (instruction >> 6) & 0x1F
+	funct := instruction & 0x3F
+	imm := instruction & 0xFFFF
+
+	fmt.eprintln("\n\x1b[1;31m[CPU HALT]\x1b[0m Unimplemented instruction encountered")
+	fmt.eprintfln(
+		"  \x1b[1mPC:\x1b[0m    0x%08X    \x1b[1mInstr:\x1b[0m 0x%08X",
+		failing_pc,
+		instruction,
+	)
+	fmt.eprintfln(
+		"  \x1b[1mFields:\x1b[0m op=0x%02X  rs=%02d  rt=%02d  rd=%02d  shamt=%02d  funct=0x%02X  imm=0x%04X",
+		opcode,
+		rs,
+		rt,
+		rd,
+		shamt,
+		funct,
+		imm,
+	)
+
+	fmt.eprintln("\n\x1b[1;36m[REGISTERS]\x1b[0m")
+	reg_names := [32]string {
+		"zero",
+		"at",
+		"v0",
+		"v1",
+		"a0",
+		"a1",
+		"a2",
+		"a3",
+		"t0",
+		"t1",
+		"t2",
+		"t3",
+		"t4",
+		"t5",
+		"t6",
+		"t7",
+		"s0",
+		"s1",
+		"s2",
+		"s3",
+		"s4",
+		"s5",
+		"s6",
+		"s7",
+		"t8",
+		"t9",
+		"k0",
+		"k1",
+		"gp",
+		"sp",
+		"fp",
+		"ra",
+	}
+
+	for i in 0 ..< 8 {
+		fmt.eprintfln(
+			"  $%-4s (r%02d): 0x%08X  |  $%-4s (r%02d): 0x%08X  |  $%-4s (r%02d): 0x%08X  |  $%-4s (r%02d): 0x%08X",
+			reg_names[i],
+			i,
+			cpu.regs[i],
+			reg_names[i + 8],
+			i + 8,
+			cpu.regs[i + 8],
+			reg_names[i + 16],
+			i + 16,
+			cpu.regs[i + 16],
+			reg_names[i + 24],
+			i + 24,
+			cpu.regs[i + 24],
+		)
+	}
+	fmt.eprintfln(
+		"  $hi:          0x%08X  |  $lo:          0x%08X  |  $cop0_sr:     0x%08X",
+		cpu.hi,
+		cpu.lo,
+		cpu.cop0[12],
+	)
 }
