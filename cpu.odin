@@ -55,6 +55,14 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// SLL (also NOP when instruction == 0x00000000)
 			cpu_set_reg(cpu, rd, cpu.regs[rt] << shamt)
 
+		case 0x02:
+			// SRL (Shift Right Logical)
+			cpu_set_reg(cpu, rd, cpu.regs[rt] >> shamt)
+
+		case 0x03:
+			// SRA (Shift Right Arithmetic)
+			cpu_set_reg(cpu, rd, u32(i32(cpu.regs[rt]) >> shamt))
+
 		case 0x08:
 			// JR
 			cpu.next_pc = cpu.regs[rs]
