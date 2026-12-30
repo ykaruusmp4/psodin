@@ -1,7 +1,6 @@
 package psodin
 
 import "core:fmt"
-import "vendor:darwin/AVFoundation"
 
 Cpu :: struct {
 	regs:    [32]u32, // General-purpose registers ($r0..$r31)
@@ -50,37 +49,6 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 
 	switch opcode {
 	case 0x00:
-	case 0x01:
-		// REGIMM (BCOND)
-		cond := i32(cpu.regs[rs])
-		switch rt {
-		case 0x00:
-			// BLTZ
-			if cond < 0 {
-				cpu.next_pc = cpu.pc + (imm_se << 2)
-			}
-		case 0x01:
-			// BGEZ
-			if cond >= 0 {
-				cpu.next_pc = cpu.pc + (imm_se << 2)
-			}
-		case 0x10:
-			// BLTZAL
-			cpu_set_reg(cpu, 31, cpu.next_pc)
-			if cond < 0 {
-				cpu.next_pc = cpu.pc + (imm_se << 2)
-			}
-		case 0x11:
-			// BGEZAL
-			cpu_set_reg(cpu, 31, cpu.next_pc)
-			if cond >= 0 {
-				cpu.next_pc = cpu.pc + (imm_se << 2)
-			}
-		case:
-			cpu_dump(cpu, current_pc, instruction)
-			return false
-		}
-
 		// SPECIAL (R-Type instructions)
 		switch funct {
 		case 0x00:
@@ -118,6 +86,37 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			val: u32 = 1 if cpu.regs[rs] < cpu.regs[rt] else 0
 			cpu_set_reg(cpu, rd, val)
 
+		case:
+			cpu_dump(cpu, current_pc, instruction)
+			return false
+		}
+
+	case 0x01:
+		// REGIMM (BCOND)
+		cond := i32(cpu.regs[rs])
+		switch rt {
+		case 0x00:
+			// BLTZ
+			if cond < 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+		case 0x01:
+			// BGEZ
+			if cond >= 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+		case 0x10:
+			// BLTZAL
+			cpu_set_reg(cpu, 31, cpu.next_pc)
+			if cond < 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+		case 0x11:
+			// BGEZAL
+			cpu_set_reg(cpu, 31, cpu.next_pc)
+			if cond >= 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
 		case:
 			cpu_dump(cpu, current_pc, instruction)
 			return false
@@ -250,7 +249,12 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	return true
 }
 
-cpu_dump :: proc(cpu: ^Cpu, failing_pc: u32, instruction: u32) {
+cpu_dump :: proc(
+	cpu: ^Cpu,
+	failing_pc: u32,
+	instruction: u32,
+	reason := "Unimplemented instruction encountered",
+) {
 	opcode := instruction >> 26
 	rs := (instruction >> 21) & 0x1F
 	rt := (instruction >> 16) & 0x1F
@@ -259,7 +263,7 @@ cpu_dump :: proc(cpu: ^Cpu, failing_pc: u32, instruction: u32) {
 	funct := instruction & 0x3F
 	imm := instruction & 0xFFFF
 
-	fmt.eprintln("\n\x1b[1;31m[CPU HALT]\x1b[0m Unimplemented instruction encountered")
+	fmt.eprintfln("\n\x1b[1;31m[CPU HALT]\x1b[0m %s", reason)
 	fmt.eprintfln(
 		"  \x1b[1mPC:\x1b[0m    0x%08X    \x1b[1mInstr:\x1b[0m 0x%08X",
 		failing_pc,
