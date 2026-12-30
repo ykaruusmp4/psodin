@@ -163,6 +163,14 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		// ADDIU
 		cpu_set_reg(cpu, rt, cpu.regs[rs] + imm_se)
 
+	case 0x0A:
+		// SLTI (Set on Less Than Immediate - signed)
+		val: u32 = 1 if i32(cpu.regs[rs]) < i32(imm_se) else 0
+
+	case 0x0B:
+		// SLTIU (Set on Less Than Immediate Unsigned)
+		val: u32 = 1 if cpu.regs[rs] < imm_se else 0
+
 	case 0x0C:
 		// ANDI
 		cpu_set_reg(cpu, rt, cpu.regs[rs] & imm)
