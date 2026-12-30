@@ -55,6 +55,13 @@ cpu_exception :: proc(cpu: ^Cpu, cause: u32, epc: u32, is_delay_slot: bool) {
 
 cpu_step :: proc(cpu: ^Cpu) -> bool {
 	current_pc := cpu.pc
+	// Intercept BIOS TTY output (putchar)
+	masked_pc := mask_region(current_pc)
+	if (masked_pc == 0x000000A0 && cpu.regs[9] == 0x3C) ||
+	   (masked_pc == 0x000000B0 && cpu.regs[9] == 0x3D) {
+		ch := u8(cpu.regs[4] & 0xFF)
+		fmt.printf("%c", ch)
+	}
 	instruction := bus_read32(cpu.bus, current_pc)
 
 	is_delay_slot := cpu.in_delay_slot

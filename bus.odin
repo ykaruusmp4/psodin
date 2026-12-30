@@ -218,6 +218,10 @@ bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 	case paddr < 0x1F000000:
 		return
 
+	case paddr == 0x1F801814:
+		// GPUSTAT: report GPU ready for commands, VRAM reads, and DMA blocks (bits 26, 27, 28)
+		return 0x1C000000
+
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
 		bus.scratchpad[offset] = u8(val)
