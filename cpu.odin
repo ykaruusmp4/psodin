@@ -137,6 +137,15 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			return false
 		}
 
+	case 0x20:
+		// LB (Load Byte - sign-extended)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		val := bus_read8(cpu.bus, addr)
+		cpu_set_reg(cpu, rt, u32(i32(i8(val))))
+
 	case 0x23:
 		// LW
 		if (cpu.cop0[12] & 0x00010000) != 0 {
