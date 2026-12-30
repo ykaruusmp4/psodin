@@ -51,6 +51,10 @@ bus_read8 :: proc(bus: ^Bus, vaddr: u32) -> u8 {
 	case paddr < RAM_WINDOW_SIZE:
 		return bus.ram[ram_index(paddr)]
 
+	case paddr < 0x1F000000:
+		// Open bus / unmapped RAM expansion region (8MB .. 496MB)
+		return 0
+
 	case paddr >= 0x1F000000 && paddr < 0x1F080000:
 		// Expansion Region 1 (returns 0xFF when nothing is connected)
 		return 0xFF
@@ -78,6 +82,10 @@ bus_write8 :: proc(bus: ^Bus, vaddr: u32, val: u8) {
 	case paddr < RAM_WINDOW_SIZE:
 		bus.ram[ram_index(paddr)] = val
 
+	case paddr < 0x1F000000:
+		// Open bus / unmapped RAM expansion region (8MB .. 496MB)
+		return
+
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		bus.scratchpad[paddr - 0x1F800000] = val
 
@@ -89,7 +97,6 @@ bus_write8 :: proc(bus: ^Bus, vaddr: u32, val: u8) {
 		// Expansion Region 2 (DUART / POST status)
 		if paddr == 0x1F802041 {
 			// BIOS POST boot stage indicator
-			// fmt.printfln("BIOS POST status: 0x%02X", val)
 		}
 		return
 
@@ -106,6 +113,10 @@ bus_read16 :: proc(bus: ^Bus, vaddr: u32) -> u16 {
 	case paddr < RAM_WINDOW_SIZE:
 		idx := ram_index(paddr)
 		return u16(bus.ram[idx]) | (u16(bus.ram[idx + 1]) << 8)
+
+	case paddr < 0x1F000000:
+		// Open bus / unmapped RAM expansion region (8MB .. 496MB)
+		return 0
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
@@ -138,6 +149,10 @@ bus_write16 :: proc(bus: ^Bus, vaddr: u32, val: u16) {
 		bus.ram[idx] = u8(val)
 		bus.ram[idx + 1] = u8(val >> 8)
 
+	case paddr < 0x1F000000:
+		// Open bus / unmapped RAM expansion region (8MB .. 496MB)
+		return
+
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
 		bus.scratchpad[offset] = u8(val)
@@ -169,6 +184,10 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 			(u32(bus.ram[idx + 2]) << 16) |
 			(u32(bus.ram[idx + 3]) << 24) \
 		)
+
+	case paddr < 0x1F000000:
+		// Open bus / unmapped RAM expansion region (8MB .. 496MB)
+		return 0
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
@@ -212,6 +231,10 @@ bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 		bus.ram[idx + 1] = u8(val >> 8)
 		bus.ram[idx + 2] = u8(val >> 16)
 		bus.ram[idx + 3] = u8(val >> 24)
+
+	case paddr < 0x1F000000:
+		// Open bus / unmapped RAM expansion region (8MB .. 496MB)
+		return
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
