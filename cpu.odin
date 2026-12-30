@@ -60,6 +60,10 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// JR
 			cpu.next_pc = cpu.regs[rs]
 
+		case 0x20:
+			// ADD (TODO: trigger overflow exception when needed)
+			cpu_set_reg(cpu, rd, cpu.regs[rs] + cpu.regs[rt])
+
 		case 0x21:
 			// ADDU
 			cpu_set_reg(cpu, rd, cpu.regs[rs] + cpu.regs[rt])
