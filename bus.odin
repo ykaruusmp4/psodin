@@ -30,11 +30,126 @@ bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
 	return true
 }
 
-// Convert virtual address (KUSEG, KSEG0, KSEG1) to physical address
 mask_region :: proc(addr: u32) -> u32 {
+	// KSEG2 (0xFFFE0000+) is not masked by 0x1FFFFFFF
+	if addr >= 0xFFFE0000 {
+		return addr
+	}
 	return addr & 0x1FFFFFFF
 }
 
+// 8-bit Read / Write
+bus_read8 :: proc(bus: ^Bus, vaddr: u32) -> u8 {
+	paddr := mask_region(vaddr)
+
+	switch {
+	case paddr < RAM_SIZE:
+		return bus.ram[paddr]
+
+	case paddr >= 0x1F000000 && paddr < 0x1F080000:
+		// Expansion Region 1 (returns 0xFF when nothing is connected)
+		return 0xFF
+
+	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
+		return bus.scratchpad[paddr - 0x1F800000]
+
+	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		// I/O Ports stub
+		return 0
+
+	case paddr >= 0x1FC00000 && paddr < 0x1FC00000 + BIOS_SIZE:
+		return bus.bios[paddr - 0x1FC00000]
+
+	case:
+		fmt.eprintfln("Unmapped 8-bit read at: 0x%08X (physical: 0x%08X)", vaddr, paddr)
+		return 0
+	}
+}
+
+bus_write8 :: proc(bus: ^Bus, vaddr: u32, val: u8) {
+	paddr := mask_region(vaddr)
+
+	switch {
+	case paddr < RAM_SIZE:
+		bus.ram[paddr] = val
+
+	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
+		bus.scratchpad[paddr - 0x1F800000] = val
+
+	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		// I/O Ports stub
+		return
+
+	case paddr >= 0x1F802000 && paddr < 0x1F803000:
+		// Expansion Region 2 (DUART / POST status)
+		if paddr == 0x1F802041 {
+			// BIOS POST boot stage indicator
+			// fmt.printfln("BIOS POST status: 0x%02X", val)
+		}
+		return
+
+	case:
+		fmt.eprintfln("Unmapped 8-bit write at: 0x%08X (val: 0x%02X)", vaddr, val)
+	}
+}
+
+// 16-bit Read / Write
+bus_read16 :: proc(bus: ^Bus, vaddr: u32) -> u16 {
+	paddr := mask_region(vaddr)
+
+	switch {
+	case paddr < RAM_SIZE:
+		return u16(bus.ram[paddr]) | (u16(bus.ram[paddr + 1]) << 8)
+
+	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
+		offset := paddr - 0x1F800000
+		return u16(bus.scratchpad[offset]) | (u16(bus.scratchpad[offset + 1]) << 8)
+
+	case paddr >= 0x1F801C00 && paddr < 0x1F801E80:
+		// SPU registers stub
+		return 0
+
+	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		// General I/O registers stub
+		return 0
+
+	case paddr >= 0x1FC00000 && paddr < 0x1FC00000 + BIOS_SIZE:
+		offset := paddr - 0x1FC00000
+		return u16(bus.bios[offset]) | (u16(bus.bios[offset + 1]) << 8)
+
+	case:
+		fmt.eprintfln("Unmapped 16-bit read at: 0x%08X (physical: 0x%08X)", vaddr, paddr)
+		return 0
+	}
+}
+
+bus_write16 :: proc(bus: ^Bus, vaddr: u32, val: u16) {
+	paddr := mask_region(vaddr)
+
+	switch {
+	case paddr < RAM_SIZE:
+		bus.ram[paddr] = u8(val)
+		bus.ram[paddr + 1] = u8(val >> 8)
+
+	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
+		offset := paddr - 0x1F800000
+		bus.scratchpad[offset] = u8(val)
+		bus.scratchpad[offset + 1] = u8(val >> 8)
+
+	case paddr >= 0x1F801C00 && paddr < 0x1F801E80:
+		// SPU registers stub
+		return
+
+	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		// General I/O registers stub
+		return
+
+	case:
+		fmt.eprintfln("Unmapped 16-bit write at: 0x%08X (val: 0x%04X)", vaddr, val)
+	}
+}
+
+// 32-bit Read / Write
 bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 	paddr := mask_region(vaddr)
 
@@ -56,6 +171,10 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 			(u32(bus.scratchpad[offset + 3]) << 24) \
 		)
 
+	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		// I/O registers stub (Memory Control, Interrupts, DMA, Timers, GPU)
+		return 0
+
 	case paddr >= 0x1FC00000 && paddr < 0x1FC00000 + BIOS_SIZE:
 		offset := paddr - 0x1FC00000
 		return(
@@ -65,8 +184,42 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 			(u32(bus.bios[offset + 3]) << 24) \
 		)
 
+	case paddr == 0xFFFE0130:
+		// Cache Control register
+		return 0
+
 	case:
 		fmt.eprintfln("Unmapped 32-bit read at: 0x%08X (physical: 0x%08X)", vaddr, paddr)
 		return 0
+	}
+}
+
+bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
+	paddr := mask_region(vaddr)
+
+	switch {
+	case paddr < RAM_SIZE:
+		bus.ram[paddr] = u8(val)
+		bus.ram[paddr + 1] = u8(val >> 8)
+		bus.ram[paddr + 2] = u8(val >> 16)
+		bus.ram[paddr + 3] = u8(val >> 24)
+
+	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
+		offset := paddr - 0x1F800000
+		bus.scratchpad[offset] = u8(val)
+		bus.scratchpad[offset + 1] = u8(val >> 8)
+		bus.scratchpad[offset + 2] = u8(val >> 16)
+		bus.scratchpad[offset + 3] = u8(val >> 24)
+
+	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		// I/O registers stub (Memory Control, RAM Size, Interrupts, DMA, Timers, GPU)
+		return
+
+	case paddr == 0xFFFE0130:
+		// Cache Control register
+		return
+
+	case:
+		fmt.eprintfln("Unmapped 32-bit write at: 0x%08X (val: 0x%08X)", vaddr, val)
 	}
 }
