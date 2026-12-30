@@ -3,7 +3,8 @@ package psodin
 import "core:fmt"
 import "core:os"
 
-RAM_SIZE :: 2 * 1024 * 1024 // 2 MB
+RAM_SIZE :: 2 * 1024 * 1024 // 2 MB physical RAM
+RAM_WINDOW_SIZE :: 8 * 1024 * 1024 // 8 MB mirrored RAM address window
 SCRATCHPAD_SIZE :: 1024 // 1 KB
 BIOS_SIZE :: 512 * 1024 // 512 KB
 
@@ -38,13 +39,17 @@ mask_region :: proc(addr: u32) -> u32 {
 	return addr & 0x1FFFFFFF
 }
 
+ram_index :: proc(paddr: u32) -> u32 {
+	return paddr & (RAM_SIZE - 1)
+}
+
 // 8-bit Read / Write
 bus_read8 :: proc(bus: ^Bus, vaddr: u32) -> u8 {
 	paddr := mask_region(vaddr)
 
 	switch {
-	case paddr < RAM_SIZE:
-		return bus.ram[paddr]
+	case paddr < RAM_WINDOW_SIZE:
+		return bus.ram[ram_index(paddr)]
 
 	case paddr >= 0x1F000000 && paddr < 0x1F080000:
 		// Expansion Region 1 (returns 0xFF when nothing is connected)
@@ -70,8 +75,8 @@ bus_write8 :: proc(bus: ^Bus, vaddr: u32, val: u8) {
 	paddr := mask_region(vaddr)
 
 	switch {
-	case paddr < RAM_SIZE:
-		bus.ram[paddr] = val
+	case paddr < RAM_WINDOW_SIZE:
+		bus.ram[ram_index(paddr)] = val
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		bus.scratchpad[paddr - 0x1F800000] = val
@@ -98,8 +103,9 @@ bus_read16 :: proc(bus: ^Bus, vaddr: u32) -> u16 {
 	paddr := mask_region(vaddr)
 
 	switch {
-	case paddr < RAM_SIZE:
-		return u16(bus.ram[paddr]) | (u16(bus.ram[paddr + 1]) << 8)
+	case paddr < RAM_WINDOW_SIZE:
+		idx := ram_index(paddr)
+		return u16(bus.ram[idx]) | (u16(bus.ram[idx + 1]) << 8)
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
@@ -127,9 +133,10 @@ bus_write16 :: proc(bus: ^Bus, vaddr: u32, val: u16) {
 	paddr := mask_region(vaddr)
 
 	switch {
-	case paddr < RAM_SIZE:
-		bus.ram[paddr] = u8(val)
-		bus.ram[paddr + 1] = u8(val >> 8)
+	case paddr < RAM_WINDOW_SIZE:
+		idx := ram_index(paddr)
+		bus.ram[idx] = u8(val)
+		bus.ram[idx + 1] = u8(val >> 8)
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
@@ -154,12 +161,13 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 	paddr := mask_region(vaddr)
 
 	switch {
-	case paddr < RAM_SIZE:
+	case paddr < RAM_WINDOW_SIZE:
+		idx := ram_index(paddr)
 		return(
-			u32(bus.ram[paddr]) |
-			(u32(bus.ram[paddr + 1]) << 8) |
-			(u32(bus.ram[paddr + 2]) << 16) |
-			(u32(bus.ram[paddr + 3]) << 24) \
+			u32(bus.ram[idx]) |
+			(u32(bus.ram[idx + 1]) << 8) |
+			(u32(bus.ram[idx + 2]) << 16) |
+			(u32(bus.ram[idx + 3]) << 24) \
 		)
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
@@ -198,11 +206,12 @@ bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 	paddr := mask_region(vaddr)
 
 	switch {
-	case paddr < RAM_SIZE:
-		bus.ram[paddr] = u8(val)
-		bus.ram[paddr + 1] = u8(val >> 8)
-		bus.ram[paddr + 2] = u8(val >> 16)
-		bus.ram[paddr + 3] = u8(val >> 24)
+	case paddr < RAM_WINDOW_SIZE:
+		idx := ram_index(paddr)
+		bus.ram[idx] = u8(val)
+		bus.ram[idx + 1] = u8(val >> 8)
+		bus.ram[idx + 2] = u8(val >> 16)
+		bus.ram[idx + 3] = u8(val >> 24)
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		offset := paddr - 0x1F800000
