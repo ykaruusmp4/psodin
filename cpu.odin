@@ -2,14 +2,17 @@ package psodin
 
 import "core:fmt"
 
+EXC_SYSCALL :: 0x08
+
 Cpu :: struct {
-	regs:    [32]u32, // General-purpose registers ($r0..$r31)
-	pc:      u32, // Current Program Counter
-	next_pc: u32, // Next PC (handles branch delay slot)
-	hi:      u32, // Multiplication/Division high result
-	lo:      u32, // Multiplication/Division low result
-	cop0:    [32]u32, // System Control Coprocessor (COP0) registers
-	bus:     ^Bus,
+	regs:          [32]u32, // General-purpose registers ($r0..$r31)
+	pc:            u32, // Current Program Counter
+	next_pc:       u32, // Next PC (handles branch delay slot)
+	hi:            u32, // Multiplication/Division high result
+	lo:            u32, // Multiplication/Division low result
+	cop0:          [32]u32, // System Control Coprocessor (COP0) registers
+	in_delay_slot: bool, // True if current instruction is in a branch delay slot
+	bus:           ^Bus,
 }
 
 cpu_init :: proc(cpu: ^Cpu, bus: ^Bus) {
@@ -17,6 +20,7 @@ cpu_init :: proc(cpu: ^Cpu, bus: ^Bus) {
 	cpu.cop0 = {}
 	cpu.hi = 0
 	cpu.lo = 0
+	cpu.in_delay_slot = false
 	cpu.bus = bus
 
 	// PS1 CPU boots at 0xBFC00000
@@ -29,9 +33,32 @@ cpu_set_reg :: proc(cpu: ^Cpu, index: u32, val: u32) {
 	cpu.regs[0] = 0 // $zero is always 0
 }
 
+cpu_exception :: proc(cpu: ^Cpu, cause: u32, epc: u32, is_delay_slot: bool) {
+	// Shift mode bits [5:0] left by 2 (disabling interrupts and entering kernel mode)
+	mode := cpu.cop0[12] & 0x3F
+	cpu.cop0[12] = (cpu.cop0[12] & ~u32(0x3F)) | ((mode << 2) & 0x3F)
+
+	// Set Cause register (bits [6:2] = exception code, bit 31 = Branch Delay)
+	cpu.cop0[13] = (cpu.cop0[13] & ~u32(0x8000007C)) | (cause << 2)
+	if is_delay_slot {
+		cpu.cop0[14] = epc - 4
+		cpu.cop0[13] |= (1 << 31)
+	} else {
+		cpu.cop0[14] = epc
+	}
+
+	// Exception vector depends on BEV bit (bit 22 of COP0 SR)
+	handler: u32 = 0xBFC00180 if (cpu.cop0[12] & (1 << 22)) != 0 else 0x80000080
+	cpu.pc = handler
+	cpu.next_pc = handler + 4
+}
+
 cpu_step :: proc(cpu: ^Cpu) -> bool {
 	current_pc := cpu.pc
 	instruction := bus_read32(cpu.bus, current_pc)
+
+	is_delay_slot := cpu.in_delay_slot
+	cpu.in_delay_slot = false
 
 	// Advance PC for normal sequential execution
 	cpu.pc = cpu.next_pc
@@ -66,12 +93,19 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		case 0x08:
 			// JR
 			cpu.next_pc = cpu.regs[rs]
+			cpu.in_delay_slot = true
 
 		case 0x09:
 			// JALR (Jump And Link Register)
 			target_addr := cpu.regs[rs]
 			cpu_set_reg(cpu, rd, cpu.next_pc)
 			cpu.next_pc = target_addr
+			cpu.in_delay_slot = true
+
+		case 0x0C:
+			// SYSCALL
+			cpu_exception(cpu, EXC_SYSCALL, current_pc, is_delay_slot)
+			return true
 
 		case 0x10:
 			// MFHI (Move From HI)
@@ -159,23 +193,31 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			if cond < 0 {
 				cpu.next_pc = cpu.pc + (imm_se << 2)
 			}
+			cpu.in_delay_slot = true
+
 		case 0x01:
 			// BGEZ
 			if cond >= 0 {
 				cpu.next_pc = cpu.pc + (imm_se << 2)
 			}
+			cpu.in_delay_slot = true
+
 		case 0x10:
 			// BLTZAL
 			cpu_set_reg(cpu, 31, cpu.next_pc)
 			if cond < 0 {
 				cpu.next_pc = cpu.pc + (imm_se << 2)
 			}
+			cpu.in_delay_slot = true
+
 		case 0x11:
 			// BGEZAL
 			cpu_set_reg(cpu, 31, cpu.next_pc)
 			if cond >= 0 {
 				cpu.next_pc = cpu.pc + (imm_se << 2)
 			}
+			cpu.in_delay_slot = true
+
 		case:
 			cpu_dump(cpu, current_pc, instruction)
 			return false
@@ -184,35 +226,41 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x02:
 		// J
 		cpu.next_pc = (cpu.pc & 0xF0000000) | (target << 2)
+		cpu.in_delay_slot = true
 
 	case 0x03:
 		// JAL
 		cpu_set_reg(cpu, 31, cpu.next_pc)
 		cpu.next_pc = (cpu.pc & 0xF0000000) | (target << 2)
+		cpu.in_delay_slot = true
 
 	case 0x04:
 		// BEQ
 		if cpu.regs[rs] == cpu.regs[rt] {
 			cpu.next_pc = cpu.pc + (imm_se << 2)
 		}
+		cpu.in_delay_slot = true
 
 	case 0x05:
 		// BNE
 		if cpu.regs[rs] != cpu.regs[rt] {
 			cpu.next_pc = cpu.pc + (imm_se << 2)
 		}
+		cpu.in_delay_slot = true
 
 	case 0x06:
 		// BLEZ (Branch on Less Than or Equal to Zero)
 		if i32(cpu.regs[rs]) <= 0 {
 			cpu.next_pc = cpu.pc + (imm_se << 2)
 		}
+		cpu.in_delay_slot = true
 
 	case 0x07:
 		// BGTZ (Branch on Greater Than Zero)
 		if i32(cpu.regs[rs]) > 0 {
 			cpu.next_pc = cpu.pc + (imm_se << 2)
 		}
+		cpu.in_delay_slot = true
 
 	case 0x08:
 		// ADDI (TODO: trigger overflow exception when needed)
@@ -225,10 +273,12 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x0A:
 		// SLTI (Set on Less Than Immediate - signed)
 		val: u32 = 1 if i32(cpu.regs[rs]) < i32(imm_se) else 0
+		cpu_set_reg(cpu, rt, val)
 
 	case 0x0B:
 		// SLTIU (Set on Less Than Immediate Unsigned)
 		val: u32 = 1 if cpu.regs[rs] < imm_se else 0
+		cpu_set_reg(cpu, rt, val)
 
 	case 0x0C:
 		// ANDI
@@ -251,6 +301,10 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		case 0x04:
 			// MTC0
 			cpu.cop0[rd] = cpu.regs[rt]
+		case 0x10:
+			// RFE (Return From Exception)
+			mode := cpu.cop0[12] & 0x3F
+			cpu.cop0[12] = (cpu.cop0[12] & ~u32(0x3F)) | (mode >> 2)
 		case:
 			cpu_dump(cpu, current_pc, instruction)
 			return false
