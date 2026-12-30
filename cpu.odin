@@ -112,6 +112,12 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			cpu.next_pc = cpu.pc + (imm_se << 2)
 		}
 
+	case 0x07:
+		// BGTZ (Branch on Greater Than Zero)
+		if i32(cpu.regs[rs]) > 0 {
+			cpu.next_pc = cpu.pc + (imm_se << 2)
+		}
+
 	case 0x08:
 		// ADDI (TODO: trigger overflow exception when needed)
 		cpu_set_reg(cpu, rt, cpu.regs[rs] + imm_se)
