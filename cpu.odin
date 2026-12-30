@@ -135,6 +135,18 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// MTLO (Move To LO)
 			cpu.lo = cpu.regs[rs]
 
+		case 0x18:
+			// MULT (Signed Multiply)
+			res := u64(i64(i32(cpu.regs[rs])) * i64(i32(cpu.regs[rt])))
+			cpu.lo = u32(res)
+			cpu.hi = u32(res >> 32)
+
+		case 0x19:
+			// MULTU (Unsigned Multiply)
+			res := u64(cpu.regs[rs]) * u64(cpu.regs[rt])
+			cpu.lo = u32(res)
+			cpu.hi = u32(res >> 32)
+
 		case 0x1A:
 			// DIV (Signed Divide)
 			n := i32(cpu.regs[rs])
