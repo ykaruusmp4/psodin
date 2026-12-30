@@ -324,6 +324,15 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		val := bus_read8(cpu.bus, addr)
 		cpu_set_reg(cpu, rt, u32(i32(i8(val))))
 
+	case 0x21:
+		// LH (Load Halfword - signed)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		val := bus_read16(cpu.bus, addr)
+		cpu_set_reg(cpu, rt, u32(i32(i16(val))))
+
 	case 0x23:
 		// LW
 		if (cpu.cop0[12] & 0x00010000) != 0 {
@@ -340,6 +349,15 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		}
 		addr := cpu.regs[rs] + imm_se
 		val := bus_read8(cpu.bus, addr)
+		cpu_set_reg(cpu, rt, u32(val))
+
+	case 0x25:
+		// LHU (Load Halfword Unsigned)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		val := bus_read16(cpu.bus, addr)
 		cpu_set_reg(cpu, rt, u32(val))
 
 	case 0x28:
