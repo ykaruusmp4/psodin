@@ -174,6 +174,11 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// OR
 			cpu_set_reg(cpu, rd, cpu.regs[rs] | cpu.regs[rt])
 
+		case 0x2A:
+			// SLT (Set on Less Than - signed)
+			val: u32 = 1 if i32(cpu.regs[rs]) < i32(cpu.regs[rt]) else 0
+			cpu_set_reg(cpu, rd, val)
+
 		case 0x2B:
 			// SLTU
 			val: u32 = 1 if cpu.regs[rs] < cpu.regs[rt] else 0
