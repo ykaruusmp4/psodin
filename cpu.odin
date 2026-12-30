@@ -186,6 +186,14 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// OR
 			cpu_set_reg(cpu, rd, cpu.regs[rs] | cpu.regs[rt])
 
+		case 0x26:
+			// XOR
+			cpu_set_reg(cpu, rd, cpu.regs[rs] ~ cpu.regs[rt])
+
+		case 0x27:
+			// NOR
+			cpu_set_reg(cpu, rd, ~(cpu.regs[rs] | cpu.regs[rt]))
+
 		case 0x2A:
 			// SLT (Set on Less Than - signed)
 			val: u32 = 1 if i32(cpu.regs[rs]) < i32(cpu.regs[rt]) else 0
@@ -304,6 +312,10 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x0D:
 		// ORI
 		cpu_set_reg(cpu, rt, cpu.regs[rs] | imm)
+
+	case 0x0E:
+		// XORI
+		cpu_set_reg(cpu, rt, cpu.regs[rs] ~ imm)
 
 	case 0x0F:
 		// LUI
