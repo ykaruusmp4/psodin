@@ -60,6 +60,12 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// JR
 			cpu.next_pc = cpu.regs[rs]
 
+		case 0x09:
+			// JALR (Jump And Link Register)
+			target_addr := cpu.regs[rs]
+			cpu_set_reg(cpu, rd, cpu.next_pc)
+			cpu.next_pc = target_addr
+
 		case 0x20:
 			// ADD (TODO: trigger overflow exception when needed)
 			cpu_set_reg(cpu, rd, cpu.regs[rs] + cpu.regs[rt])
