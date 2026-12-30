@@ -73,6 +73,14 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 			// ADDU
 			cpu_set_reg(cpu, rd, cpu.regs[rs] + cpu.regs[rt])
 
+		case 0x22:
+			// SUB (TODO: trigger overflow exception when needed)
+			cpu_set_reg(cpu, rd, cpu.regs[rs] - cpu.regs[rt])
+
+		case 0x23:
+			// SUBU
+			cpu_set_reg(cpu, rd, cpu.regs[rs] - cpu.regs[rt])
+
 		case 0x24:
 			// AND
 			cpu_set_reg(cpu, rd, cpu.regs[rs] & cpu.regs[rt])
