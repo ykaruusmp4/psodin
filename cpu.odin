@@ -50,6 +50,40 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 
 	switch opcode {
 	case 0x00:
+	case 0x01:
+		// REGIMM (BCOND)
+		switch rt {
+		case 0x00:
+			// BLTZ
+			if i32(cpu.regs[rs]) < 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+
+		case 0x01:
+			// BGEZ
+			if i32(cpu.regs[rs]) >= 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+
+		case 0x10:
+			// BLTZAL (always links $ra, even if branch is not taken)
+			cpu_set_reg(cpu, 31, cpu.next_pc)
+			if i32(cpu.regs[rs]) < 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+
+		case 0x11:
+			// BGEZAL (always links $ra, even if branch is not taken)
+			cpu_set_reg(cpu, 31, cpu.next_pc)
+			if i32(cpu.regs[rs]) >= 0 {
+				cpu.next_pc = cpu.pc + (imm_se << 2)
+			}
+
+		case:
+			cpu_dump(cpu, current_pc, instruction)
+			return false
+		}
+
 		// SPECIAL (R-Type instructions)
 		switch funct {
 		case 0x00:
