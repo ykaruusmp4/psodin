@@ -176,6 +176,15 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		addr := cpu.regs[rs] + imm_se
 		cpu_set_reg(cpu, rt, bus_read32(cpu.bus, addr))
 
+	case 0x24:
+		// LBU (Load Byte Unsigned)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		val := bus_read8(cpu.bus, addr)
+		cpu_set_reg(cpu, rt, u32(val))
+
 	case 0x28:
 		// SB
 		if (cpu.cop0[12] & 0x00010000) != 0 {
