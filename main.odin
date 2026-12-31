@@ -15,7 +15,7 @@ C_CYAN :: "\x1b[36m"
 C_WHITE :: "\x1b[37m"
 C_GRAY :: "\x1b[90m"
 
-MAX_STEPS :: 20_000_000
+MAX_STEPS :: 60_000_000
 
 banner :: proc() {
 	fmt.println()
