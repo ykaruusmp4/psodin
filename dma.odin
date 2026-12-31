@@ -1,7 +1,5 @@
 package psodin
 
-import "core:fmt"
-
 Dma_Channel :: struct {
 	madr: u32, // Base Address
 	bcr:  u32, // Block Control
@@ -121,7 +119,7 @@ dma_execute :: proc(bus: ^Bus, ch: u32) {
 	c := &dma.channels[ch]
 
 	sync_mode := (c.chcr >> 9) & 0x3
-	step: u32 = 4 if ((c.chcr >> 1) & 1) == 0 else u32(3)
+	step: u32 = 4 if ((c.chcr >> 1) & 1) == 0 else ~u32(3)
 	addr := c.madr & 0x1FFFFC
 
 	switch ch {
@@ -153,9 +151,10 @@ dma_execute :: proc(bus: ^Bus, ch: u32) {
 			for _ in 0 ..< total_words {
 				if to_gpu {
 					word := bus_read32(bus, addr)
-					gpu_write_gp0(bus, word)
+					dma.gp0_writes += 1
+					gpu_write_gp0(&bus.gpu, word)
 				} else {
-					bus_write32(bus, addr, 0)
+					bus_write32(bus, addr, gpu_read_data(&bus.gpu))
 				}
 				addr = (addr + step) & 0x1FFFFC
 			}
@@ -168,7 +167,8 @@ dma_execute :: proc(bus: ^Bus, ch: u32) {
 				for i in 0 ..< packet_words {
 					word_addr := (addr + (i + 1) * 4) & 0x1FFFFC
 					word := bus_read32(bus, word_addr)
-					gpu_write_gp0(bus, word)
+					dma.gp0_writes += 1
+					gpu_write_gp0(&bus.gpu, word)
 				}
 				next_addr := header & 0x00FFFFFF
 				if next_addr == 0x00FFFFFF || (next_addr & 0x800000) != 0 {
@@ -180,12 +180,4 @@ dma_execute :: proc(bus: ^Bus, ch: u32) {
 	}
 
 	dma_finish_channel(bus, ch)
-}
-
-gpu_write_gp0 :: proc(bus: ^Bus, val: u32) {
-	bus.dma.gp0_writes += 1
-}
-
-gpu_write_gp1 :: proc(bus: ^Bus, val: u32) {
-	bus.dma.gp1_writes += 1
 }

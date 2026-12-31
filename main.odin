@@ -145,6 +145,37 @@ summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64, gp0: u64
 	fmt.println()
 }
 
+dump_vram_ppm :: proc(gpu: ^Gpu, path: string) {
+	f, err := os.open(path, os.O_WRONLY | os.O_CREATE | os.O_TRUNC, os.perm_number(0o644))
+	if err != nil {
+		fail(fmt.tprintf("Failed to write VRAM dump '%s'", path))
+		return
+	}
+	defer os.close(f)
+
+	fmt.fprintfln(f, "P6\n%d %d\n255", VRAM_WIDTH, VRAM_HEIGHT)
+	row: [VRAM_WIDTH * 3]u8
+	for y in 0 ..< VRAM_HEIGHT {
+		for x in 0 ..< VRAM_WIDTH {
+			px := gpu.vram[y * VRAM_WIDTH + x]
+			row[x * 3 + 0] = u8((px & 0x1F) << 3)
+			row[x * 3 + 1] = u8(((px >> 5) & 0x1F) << 3)
+			row[x * 3 + 2] = u8(((px >> 10) & 0x1F) << 3)
+		}
+		os.write(f, row[:])
+	}
+	ok(
+		fmt.tprintf(
+			"VRAM dumped to %s%s%s (%dx%d)",
+			C_CYAN,
+			path,
+			C_RESET,
+			VRAM_WIDTH,
+			VRAM_HEIGHT,
+		),
+	)
+}
+
 main :: proc() {
 	banner()
 
@@ -197,4 +228,5 @@ main :: proc() {
 	}
 
 	summary_box(timed_out, steps, cpu.pc, elapsed, bus.dma.gp0_writes, bus.dma.gp1_writes)
+	dump_vram_ppm(&bus.gpu, "vram.ppm")
 }

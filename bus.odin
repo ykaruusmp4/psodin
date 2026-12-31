@@ -20,6 +20,7 @@ Bus :: struct {
 	frame_cycles: u32,
 	odd_line:     bool,
 	dma:          Dma,
+	gpu:          Gpu,
 }
 
 bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
@@ -36,6 +37,8 @@ bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
 	}
 
 	copy(bus.bios[:], data)
+	dma_init(&bus.dma)
+	gpu_init(&bus.gpu)
 	return true
 }
 
@@ -226,13 +229,11 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 	case paddr >= 0x1F801080 && paddr <= 0x1F8010F4:
 		return dma_read(&bus.dma, paddr)
 
+	case paddr == 0x1F801810:
+		return gpu_read_data(&bus.gpu)
+
 	case paddr == 0x1F801814:
-		// GPUSTAT: report GPU ready for commands, VRAM reads, and DMA blocks (bits 26, 27, 28)
-		stat: u32 = 0x1C000000
-		if bus.odd_line {
-			stat |= (1 << 31)
-		}
-		return stat
+		return gpu_read_stat(&bus.gpu, bus.odd_line)
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return 0
@@ -286,11 +287,13 @@ bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 		return
 
 	case paddr == 0x1F801810:
-		gpu_write_gp0(bus, val)
+		bus.dma.gp0_writes += 1
+		gpu_write_gp0(&bus.gpu, val)
 		return
 
 	case paddr == 0x1F801814:
-		gpu_write_gp1(bus, val)
+		bus.dma.gp1_writes += 1
+		gpu_write_gp1(&bus.gpu, val)
 		return
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
