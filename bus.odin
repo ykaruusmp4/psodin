@@ -8,10 +8,17 @@ RAM_WINDOW_SIZE :: 8 * 1024 * 1024 // 8 MB mirrored RAM address window
 SCRATCHPAD_SIZE :: 1024 // 1 KB
 BIOS_SIZE :: 512 * 1024 // 512 KB
 
+CYCLES_PER_FRAME :: 564_480 // ~33.8688 MHz / 60 Hz (NTSC)
+IRQ_VBLANK :: 1 << 0
+
 Bus :: struct {
-	ram:        [RAM_SIZE]u8,
-	scratchpad: [SCRATCHPAD_SIZE]u8,
-	bios:       [BIOS_SIZE]u8,
+	ram:          [RAM_SIZE]u8,
+	scratchpad:   [SCRATCHPAD_SIZE]u8,
+	bios:         [BIOS_SIZE]u8,
+	i_stat:       u32,
+	i_mask:       u32,
+	frame_cycles: u32,
+	odd_line:     bool,
 }
 
 bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
@@ -29,6 +36,19 @@ bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
 
 	copy(bus.bios[:], data)
 	return true
+}
+
+bus_tick :: proc(bus: ^Bus, cycles: u32) {
+	bus.frame_cycles += cycles
+	if bus.frame_cycles >= CYCLES_PER_FRAME {
+		bus.frame_cycles -= CYCLES_PER_FRAME
+		bus.odd_line = !bus.odd_line
+		bus.i_stat |= IRQ_VBLANK
+	}
+}
+
+bus_irq_pending :: proc(bus: ^Bus) -> bool {
+	return (bus.i_stat & bus.i_mask) != 0
 }
 
 mask_region :: proc(addr: u32) -> u32 {
@@ -119,6 +139,12 @@ bus_read16 :: proc(bus: ^Bus, vaddr: u32) -> u16 {
 			(u16(bus.scratchpad[(offset + 1) & (SCRATCHPAD_SIZE - 1)]) << 8) \
 		)
 
+	case paddr == 0x1F801070:
+		return u16(bus.i_stat)
+
+	case paddr == 0x1F801074:
+		return u16(bus.i_mask)
+
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return 0
 
@@ -147,6 +173,12 @@ bus_write16 :: proc(bus: ^Bus, vaddr: u32, val: u16) {
 		offset := paddr - 0x1F800000
 		bus.scratchpad[offset] = u8(val)
 		bus.scratchpad[(offset + 1) & (SCRATCHPAD_SIZE - 1)] = u8(val >> 8)
+
+	case paddr == 0x1F801070:
+		bus.i_stat &= u32(val)
+
+	case paddr == 0x1F801074:
+		bus.i_mask = u32(val)
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return
@@ -184,9 +216,19 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 			(u32(bus.scratchpad[(offset + 3) & (SCRATCHPAD_SIZE - 1)]) << 24) \
 		)
 
+	case paddr == 0x1F801070:
+		return bus.i_stat
+
+	case paddr == 0x1F801074:
+		return bus.i_mask
+
 	case paddr == 0x1F801814:
 		// GPUSTAT: report GPU ready for commands, VRAM reads, and DMA blocks (bits 26, 27, 28)
-		return 0x1C000000
+		stat: u32 = 0x1C000000
+		if bus.odd_line {
+			stat |= (1 << 31)
+		}
+		return stat
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return 0
@@ -228,6 +270,12 @@ bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 		bus.scratchpad[(offset + 1) & (SCRATCHPAD_SIZE - 1)] = u8(val >> 8)
 		bus.scratchpad[(offset + 2) & (SCRATCHPAD_SIZE - 1)] = u8(val >> 16)
 		bus.scratchpad[(offset + 3) & (SCRATCHPAD_SIZE - 1)] = u8(val >> 24)
+
+	case paddr == 0x1F801070:
+		bus.i_stat &= val
+
+	case paddr == 0x1F801074:
+		bus.i_mask = val
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return

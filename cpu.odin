@@ -2,6 +2,7 @@ package psodin
 
 import "core:fmt"
 
+EXC_INTERRUPT :: 0x00
 EXC_SYSCALL :: 0x08
 
 Cpu :: struct {
@@ -54,6 +55,21 @@ cpu_exception :: proc(cpu: ^Cpu, cause: u32, epc: u32, is_delay_slot: bool) {
 }
 
 cpu_step :: proc(cpu: ^Cpu) -> bool {
+	// Sync external IRQ line with COP0 Cause bit 10 (IP2)
+	if bus_irq_pending(cpu.bus) {
+		cpu.cop0[13] |= (1 << 10)
+	} else {
+		cpu.cop0[13] &= ~u32(1 << 10)
+	}
+
+	// Trigger hardware interrupt if IEc (bit 0) and IM2 (bit 10) are enabled in COP0 SR
+	if (cpu.cop0[12] & 0x0401) == 0x0401 && bus_irq_pending(cpu.bus) {
+		cpu_exception(cpu, EXC_INTERRUPT, cpu.pc, cpu.in_delay_slot)
+		cpu.in_delay_slot = false
+		bus_tick(cpu.bus, 2)
+		return true
+	}
+
 	current_pc := cpu.pc
 	// Intercept BIOS TTY output (putchar)
 	masked_pc := mask_region(current_pc)
@@ -124,6 +140,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		case 0x0C:
 			// SYSCALL
 			cpu_exception(cpu, EXC_SYSCALL, current_pc, is_delay_slot)
+			bus_tick(cpu.bus, 2)
 			return true
 
 		case 0x10:
@@ -361,6 +378,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x20:
 		// LB (Load Byte - sign-extended)
 		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
@@ -370,6 +388,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x21:
 		// LH (Load Halfword - signed)
 		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
@@ -380,6 +399,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		// LW
 		if (cpu.cop0[12] & 0x00010000) != 0 {
 			// Cache is isolated, ignore load
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
@@ -388,6 +408,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x24:
 		// LBU (Load Byte Unsigned)
 		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
@@ -397,6 +418,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x25:
 		// LHU (Load Halfword Unsigned)
 		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
@@ -406,6 +428,7 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x28:
 		// SB
 		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
@@ -414,28 +437,27 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 	case 0x29:
 		// SH
 		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
 		bus_write16(cpu.bus, addr, u16(cpu.regs[rt]))
-
 	case 0x2B:
 		// SW
 		if (cpu.cop0[12] & 0x00010000) != 0 {
 			// Cache is isolated, ignore write
+			bus_tick(cpu.bus, 2)
 			return true
 		}
 		addr := cpu.regs[rs] + imm_se
 		bus_write32(cpu.bus, addr, cpu.regs[rt])
-
 	case:
 		cpu_dump(cpu, current_pc, instruction)
 		return false
 	}
-
+	bus_tick(cpu.bus, 2)
 	return true
 }
-
 cpu_dump :: proc(
 	cpu: ^Cpu,
 	failing_pc: u32,
@@ -449,7 +471,6 @@ cpu_dump :: proc(
 	shamt := (instruction >> 6) & 0x1F
 	funct := instruction & 0x3F
 	imm := instruction & 0xFFFF
-
 	fmt.eprintfln("\n\x1b[1;31m[CPU HALT]\x1b[0m %s", reason)
 	fmt.eprintfln(
 		"  \x1b[1mPC:\x1b[0m    0x%08X    \x1b[1mInstr:\x1b[0m 0x%08X",
@@ -466,7 +487,6 @@ cpu_dump :: proc(
 		funct,
 		imm,
 	)
-
 	fmt.eprintln("\n\x1b[1;36m[REGISTERS]\x1b[0m")
 	reg_names := [32]string {
 		"zero",
@@ -502,7 +522,6 @@ cpu_dump :: proc(
 		"fp",
 		"ra",
 	}
-
 	for i in 0 ..< 8 {
 		fmt.eprintfln(
 			"  $%-4s (r%02d): 0x%08X  |  $%-4s (r%02d): 0x%08X  |  $%-4s (r%02d): 0x%08X  |  $%-4s (r%02d): 0x%08X",
