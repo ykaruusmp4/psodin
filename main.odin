@@ -101,7 +101,7 @@ progress :: proc(steps, max_steps: int) {
 	)
 }
 
-summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64) {
+summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64, gp0: u64, gp1: u64) {
 	fmt.println()
 	fmt.println(
 		C_CYAN +
@@ -140,6 +140,8 @@ summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64) {
 		fmt.printfln("  %sElapsed:%s       %s%.3f s%s", C_BOLD, C_RESET, C_WHITE, elapsed, C_RESET)
 		fmt.printfln("  %sSpeed:%s         %s%.2f MIPS%s", C_BOLD, C_RESET, C_WHITE, mips, C_RESET)
 	}
+	fmt.printfln("  %sGP0 Writes:%s    %s%d%s", C_BOLD, C_RESET, C_CYAN, gp0, C_RESET)
+	fmt.printfln("  %sGP1 Writes:%s    %s%d%s", C_BOLD, C_RESET, C_CYAN, gp1, C_RESET)
 	fmt.println()
 }
 
@@ -194,5 +196,5 @@ main :: proc() {
 		cpu_dump(cpu, cpu.pc, bus_read32(bus, cpu.pc))
 	}
 
-	summary_box(timed_out, steps, cpu.pc, elapsed)
+	summary_box(timed_out, steps, cpu.pc, elapsed, bus.dma.gp0_writes, bus.dma.gp1_writes)
 }
