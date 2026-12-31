@@ -395,6 +395,30 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		val := bus_read16(cpu.bus, addr)
 		cpu_set_reg(cpu, rt, u32(i32(i16(val))))
 
+	case 0x22:
+		// LWL (Load Word Left - unaligned)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		aligned_addr := addr & ~u32(3)
+		aligned_word := bus_read32(cpu.bus, aligned_addr)
+		cur_val := cpu.regs[rt]
+
+		val: u32
+		switch addr & 3 {
+		case 0:
+			val = (cur_val & 0x00FFFFFF) | (aligned_word << 24)
+		case 1:
+			val = (cur_val & 0x0000FFFF) | (aligned_word << 16)
+		case 2:
+			val = (cur_val & 0x000000FF) | (aligned_word << 8)
+		case 3:
+			val = aligned_word
+		}
+		cpu_set_reg(cpu, rt, val)
+
 	case 0x23:
 		// LW
 		if (cpu.cop0[12] & 0x00010000) != 0 {
@@ -425,6 +449,30 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		val := bus_read16(cpu.bus, addr)
 		cpu_set_reg(cpu, rt, u32(val))
 
+	case 0x26:
+		// LWR (Load Word Right - unaligned)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		aligned_addr := addr & ~u32(3)
+		aligned_word := bus_read32(cpu.bus, aligned_addr)
+		cur_val := cpu.regs[rt]
+
+		val: u32
+		switch addr & 3 {
+		case 0:
+			val = aligned_word
+		case 1:
+			val = (cur_val & 0xFF000000) | (aligned_word >> 8)
+		case 2:
+			val = (cur_val & 0xFFFF0000) | (aligned_word >> 16)
+		case 3:
+			val = (cur_val & 0xFFFFFF00) | (aligned_word >> 24)
+		}
+		cpu_set_reg(cpu, rt, val)
+
 	case 0x28:
 		// SB
 		if (cpu.cop0[12] & 0x00010000) != 0 {
@@ -442,6 +490,31 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		}
 		addr := cpu.regs[rs] + imm_se
 		bus_write16(cpu.bus, addr, u16(cpu.regs[rt]))
+
+	case 0x2A:
+		// SWL (Store Word Left - unaligned)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		aligned_addr := addr & ~u32(3)
+		cur_mem := bus_read32(cpu.bus, aligned_addr)
+		reg_val := cpu.regs[rt]
+
+		val: u32
+		switch addr & 3 {
+		case 0:
+			val = (cur_mem & 0xFFFFFF00) | (reg_val >> 24)
+		case 1:
+			val = (cur_mem & 0xFFFF0000) | (reg_val >> 16)
+		case 2:
+			val = (cur_mem & 0xFF000000) | (reg_val >> 8)
+		case 3:
+			val = reg_val
+		}
+		bus_write32(cpu.bus, aligned_addr, val)
+
 	case 0x2B:
 		// SW
 		if (cpu.cop0[12] & 0x00010000) != 0 {
@@ -451,6 +524,31 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 		}
 		addr := cpu.regs[rs] + imm_se
 		bus_write32(cpu.bus, addr, cpu.regs[rt])
+
+	case 0x2E:
+		// SWR (Store Word Right - unaligned)
+		if (cpu.cop0[12] & 0x00010000) != 0 {
+			bus_tick(cpu.bus, 2)
+			return true
+		}
+		addr := cpu.regs[rs] + imm_se
+		aligned_addr := addr & ~u32(3)
+		cur_mem := bus_read32(cpu.bus, aligned_addr)
+		reg_val := cpu.regs[rt]
+
+		val: u32
+		switch addr & 3 {
+		case 0:
+			val = reg_val
+		case 1:
+			val = (cur_mem & 0x000000FF) | (reg_val << 8)
+		case 2:
+			val = (cur_mem & 0x0000FFFF) | (reg_val << 16)
+		case 3:
+			val = (cur_mem & 0x00FFFFFF) | (reg_val << 24)
+		}
+		bus_write32(cpu.bus, aligned_addr, val)
+
 	case:
 		cpu_dump(cpu, current_pc, instruction)
 		return false
