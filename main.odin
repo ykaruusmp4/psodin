@@ -15,7 +15,7 @@ C_CYAN :: "\x1b[36m"
 C_WHITE :: "\x1b[37m"
 C_GRAY :: "\x1b[90m"
 
-MAX_STEPS :: 60_000_000
+STEPS_PER_FRAME :: CYCLES_PER_FRAME / 2 // 282,240 instructions @ 2 cycles/inst
 
 banner :: proc() {
 	fmt.println()
@@ -74,34 +74,7 @@ info :: proc(label, value: string) {
 	fmt.printfln("  %s%-14s%s %s%s%s", C_BOLD, label, C_RESET, C_WHITE, value, C_RESET)
 }
 
-progress :: proc(steps, max_steps: int) {
-	pct := f64(steps) / f64(max_steps) * 100.0
-	bar_w := 34
-	filled := int(pct / 100.0 * f64(bar_w))
-
-	fmt.printf("\r  %s[", C_GRAY)
-	for i in 0 ..< bar_w {
-		if i < filled {
-			fmt.printf("%s█%s", C_GREEN, C_GRAY)
-		} else {
-			fmt.printf("%s░%s", C_DIM, C_GRAY)
-		}
-	}
-	fmt.printf(
-		"] %s%5.1f%%%s  %s%d%s / %s%d%s",
-		C_WHITE,
-		pct,
-		C_RESET,
-		C_YELLOW,
-		steps,
-		C_RESET,
-		C_GRAY,
-		max_steps,
-		C_RESET,
-	)
-}
-
-summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64, gp0: u64, gp1: u64) {
+summary_box :: proc(halted: bool, steps: int, pc: u32, elapsed: f64, gp0: u64, gp1: u64) {
 	fmt.println()
 	fmt.println(
 		C_CYAN +
@@ -129,7 +102,7 @@ summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64, gp0: u64
 	)
 
 	status :=
-		C_YELLOW + "⚠ STEP LIMIT REACHED" + C_RESET if timed_out else C_GREEN + "✓ STOPPED ON OPCODE" + C_RESET
+		C_RED + "✗ STOPPED ON OPCODE" + C_RESET if halted else C_GREEN + "✓ WINDOW CLOSED" + C_RESET
 
 	fmt.printfln("  %sStatus:%s        %s", C_BOLD, C_RESET, status)
 	fmt.printfln("  %sInstructions:%s  %s%d%s", C_BOLD, C_RESET, C_WHITE, steps, C_RESET)
@@ -143,37 +116,6 @@ summary_box :: proc(timed_out: bool, steps: int, pc: u32, elapsed: f64, gp0: u64
 	fmt.printfln("  %sGP0 Writes:%s    %s%d%s", C_BOLD, C_RESET, C_CYAN, gp0, C_RESET)
 	fmt.printfln("  %sGP1 Writes:%s    %s%d%s", C_BOLD, C_RESET, C_CYAN, gp1, C_RESET)
 	fmt.println()
-}
-
-dump_vram_ppm :: proc(gpu: ^Gpu, path: string) {
-	f, err := os.open(path, os.O_WRONLY | os.O_CREATE | os.O_TRUNC, os.perm_number(0o644))
-	if err != nil {
-		fail(fmt.tprintf("Failed to write VRAM dump '%s'", path))
-		return
-	}
-	defer os.close(f)
-
-	fmt.fprintfln(f, "P6\n%d %d\n255", VRAM_WIDTH, VRAM_HEIGHT)
-	row: [VRAM_WIDTH * 3]u8
-	for y in 0 ..< VRAM_HEIGHT {
-		for x in 0 ..< VRAM_WIDTH {
-			px := gpu.vram[y * VRAM_WIDTH + x]
-			row[x * 3 + 0] = u8((px & 0x1F) << 3)
-			row[x * 3 + 1] = u8(((px >> 5) & 0x1F) << 3)
-			row[x * 3 + 2] = u8(((px >> 10) & 0x1F) << 3)
-		}
-		os.write(f, row[:])
-	}
-	ok(
-		fmt.tprintf(
-			"VRAM dumped to %s%s%s (%dx%d)",
-			C_CYAN,
-			path,
-			C_RESET,
-			VRAM_WIDTH,
-			VRAM_HEIGHT,
-		),
-	)
 }
 
 main :: proc() {
@@ -200,33 +142,37 @@ main :: proc() {
 	info("Next PC:", fmt.tprintf("0x%08X", cpu.next_pc))
 	fmt.println()
 
-	section("Executing")
+	section("Initializing Display (SDL3 + wgpu)")
+	display: Display
+	if !display_init(&display) {
+		fail("Failed to initialize SDL3 + wgpu display")
+		os.exit(1)
+	}
+	defer display_destroy(&display)
+	ok("Window ready (60 FPS VSync — TAB: toggle full VRAM, ESC: quit)")
+	fmt.println()
+
+	section("Running")
 	fmt.println()
 
 	start := time.now()
 	steps := 0
 	halted := false
 
-	for steps < MAX_STEPS {
-		if !cpu_step(cpu) {
-			halted = true
-			break
-		}
-		steps += 1
+	for !display.quit && !halted {
+		display_poll_events(&display)
 
-		if steps % 250_000 == 0 {
-			progress(steps, MAX_STEPS)
+		for _ in 0 ..< STEPS_PER_FRAME {
+			if !cpu_step(cpu) {
+				halted = true
+				break
+			}
+			steps += 1
 		}
+
+		display_render(&display, &bus.gpu)
 	}
 
 	elapsed := time.duration_seconds(time.since(start))
-	fmt.printf("\r%s\r", "                                                                      ")
-
-	timed_out := !halted && steps == MAX_STEPS
-	if timed_out {
-		cpu_dump(cpu, cpu.pc, bus_read32(bus, cpu.pc))
-	}
-
-	summary_box(timed_out, steps, cpu.pc, elapsed, bus.dma.gp0_writes, bus.dma.gp1_writes)
-	dump_vram_ppm(&bus.gpu, "vram.ppm")
+	summary_box(halted, steps, cpu.pc, elapsed, bus.dma.gp0_writes, bus.dma.gp1_writes)
 }
