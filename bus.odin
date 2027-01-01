@@ -21,6 +21,7 @@ Bus :: struct {
 	odd_line:     bool,
 	dma:          Dma,
 	gpu:          Gpu,
+	timers:       Timers,
 }
 
 bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
@@ -39,10 +40,12 @@ bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
 	copy(bus.bios[:], data)
 	dma_init(&bus.dma)
 	gpu_init(&bus.gpu)
+	timers_init(&bus.timers)
 	return true
 }
 
 bus_tick :: proc(bus: ^Bus, cycles: u32) {
+	timers_tick(bus, cycles)
 	bus.frame_cycles += cycles
 	if bus.frame_cycles >= CYCLES_PER_FRAME {
 		bus.frame_cycles -= CYCLES_PER_FRAME
@@ -149,6 +152,9 @@ bus_read16 :: proc(bus: ^Bus, vaddr: u32) -> u16 {
 	case paddr == 0x1F801074:
 		return u16(bus.i_mask)
 
+	case paddr >= 0x1F801100 && paddr <= 0x1F80112F:
+		return u16(timers_read(&bus.timers, paddr))
+
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return 0
 
@@ -185,6 +191,10 @@ bus_write16 :: proc(bus: ^Bus, vaddr: u32, val: u16) {
 		bus.i_mask = u32(val)
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
+		return
+
+	case paddr >= 0x1F801100 && paddr <= 0x1F80112F:
+		timers_write(&bus.timers, paddr, u32(val))
 		return
 
 	case:
@@ -235,6 +245,9 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 	case paddr == 0x1F801814:
 		return gpu_read_stat(&bus.gpu, bus.odd_line)
 
+	case paddr >= 0x1F801100 && paddr <= 0x1F80112F:
+		return timers_read(&bus.timers, paddr)
+
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return 0
 
@@ -255,6 +268,7 @@ bus_read32 :: proc(bus: ^Bus, vaddr: u32) -> u32 {
 		return 0
 	}
 }
+
 
 bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 	paddr := mask_region(vaddr)
@@ -294,6 +308,10 @@ bus_write32 :: proc(bus: ^Bus, vaddr: u32, val: u32) {
 	case paddr == 0x1F801814:
 		bus.dma.gp1_writes += 1
 		gpu_write_gp1(&bus.gpu, val)
+		return
+
+	case paddr >= 0x1F801100 && paddr <= 0x1F80112F:
+		timers_write(&bus.timers, paddr, u32(val))
 		return
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
