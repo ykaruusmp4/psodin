@@ -138,6 +138,18 @@ dma_execute :: proc(bus: ^Bus, ch: u32) {
 			addr = (addr - 4) & 0x1FFFFC
 		}
 
+	case 3:
+		// CD-ROM DMA -> RAM
+		words := c.bcr & 0xFFFF
+		if words == 0 {
+			words = 0x10000
+		}
+		for _ in 0 ..< words {
+			word := cdrom_read_data_word(&bus.cdrom)
+			bus_write32(bus, addr, word)
+			addr = (addr + 4) & 0x1FFFFC
+		}
+
 	case 2:
 		// GPU DMA
 		switch sync_mode {

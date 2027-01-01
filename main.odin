@@ -133,6 +133,9 @@ main :: proc() {
 	ok(fmt.tprintf("BIOS loaded: %s%s%s (%d bytes)", C_CYAN, bios_path, C_RESET, BIOS_SIZE))
 	fmt.println()
 
+	disc_path := os.args[1] if len(os.args) > 1 else ""
+	cdrom_init(&bus.cdrom, disc_path)
+
 	section("Initializing CPU")
 	cpu := new(Cpu)
 	defer free(cpu)

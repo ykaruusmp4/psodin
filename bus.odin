@@ -22,6 +22,7 @@ Bus :: struct {
 	dma:          Dma,
 	gpu:          Gpu,
 	timers:       Timers,
+	cdrom:        Cdrom,
 }
 
 bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
@@ -46,6 +47,7 @@ bus_load_bios :: proc(bus: ^Bus, path: string) -> bool {
 
 bus_tick :: proc(bus: ^Bus, cycles: u32) {
 	timers_tick(bus, cycles)
+	cdrom_tick(bus, cycles)
 	bus.frame_cycles += cycles
 	if bus.frame_cycles >= CYCLES_PER_FRAME {
 		bus.frame_cycles -= CYCLES_PER_FRAME
@@ -89,6 +91,9 @@ bus_read8 :: proc(bus: ^Bus, vaddr: u32) -> u8 {
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		return bus.scratchpad[paddr - 0x1F800000]
 
+	case paddr >= 0x1F801800 && paddr <= 0x1F801803:
+		return cdrom_read(&bus.cdrom, paddr)
+
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return 0
 
@@ -113,6 +118,10 @@ bus_write8 :: proc(bus: ^Bus, vaddr: u32, val: u8) {
 
 	case paddr >= 0x1F800000 && paddr < 0x1F800000 + SCRATCHPAD_SIZE:
 		bus.scratchpad[paddr - 0x1F800000] = val
+
+	case paddr >= 0x1F801800 && paddr <= 0x1F801803:
+		cdrom_write(bus, paddr, val)
+		return
 
 	case paddr >= 0x1F801000 && paddr < 0x1F802000:
 		return
