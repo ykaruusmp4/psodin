@@ -12,11 +12,15 @@ Cpu :: struct {
 	hi:            u32, // Multiplication/Division high result
 	lo:            u32, // Multiplication/Division low result
 	cop0:          [32]u32, // System Control Coprocessor (COP0) registers
+	gte:           Gte, // Geometry Transformation Engine (COP2)
 	in_delay_slot: bool, // True if current instruction is in a branch delay slot
 	bus:           ^Bus,
 }
 
 cpu_init :: proc(cpu: ^Cpu, bus: ^Bus) {
+	cpu.regs = {}
+	cpu.cop0 = {}
+	cpu.gte = {}
 	cpu.regs = {}
 	cpu.cop0 = {}
 	cpu.hi = 0
@@ -278,6 +282,48 @@ cpu_step :: proc(cpu: ^Cpu) -> bool {
 				cpu.next_pc = cpu.pc + (imm_se << 2)
 			}
 			cpu.in_delay_slot = true
+
+		case 0x12:
+			// COP2 (GTE)
+			if (instruction & (1 << 25)) != 0 {
+				gte_execute(&cpu.gte, instruction & 0x01FFFFFF)
+			} else {
+				switch rs {
+				case 0x00:
+					// MFC2
+					cpu_set_reg(cpu, rt, gte_read_data(&cpu.gte, rd))
+				case 0x02:
+					// CFC2
+					cpu_set_reg(cpu, rt, gte_read_ctrl(&cpu.gte, rd))
+				case 0x04:
+					// MTC2
+					gte_write_data(&cpu.gte, rd, cpu.regs[rt])
+				case 0x06:
+					// CTC2
+					gte_write_ctrl(&cpu.gte, rd, cpu.regs[rt])
+				case:
+					cpu_dump(cpu, current_pc, instruction)
+					return false
+				}
+			}
+
+		case 0x32:
+			// LWC2 (Load Word to GTE data register)
+			if (cpu.cop0[12] & 0x00010000) != 0 {
+				bus_tick(cpu.bus, 2)
+				return true
+			}
+			addr := cpu.regs[rs] + imm_se
+			gte_write_data(&cpu.gte, rt, bus_read32(cpu.bus, addr))
+
+		case 0x3A:
+			// SWC2 (Store Word from GTE data register)
+			if (cpu.cop0[12] & 0x00010000) != 0 {
+				bus_tick(cpu.bus, 2)
+				return true
+			}
+			addr := cpu.regs[rs] + imm_se
+			bus_write32(cpu.bus, addr, gte_read_data(&cpu.gte, rt))
 
 		case:
 			cpu_dump(cpu, current_pc, instruction)
